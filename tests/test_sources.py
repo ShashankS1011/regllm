@@ -333,3 +333,27 @@ def test_eurlex_directory_skips_stray_files_only_with_filter(tmp_path, fixtures_
         list(EurLexAdapter([], path=tmp_path).provisions())
     assert str(stray) in str(exc.value)
     assert "CELEX" in str(exc.value)
+
+
+@pytest.mark.parametrize(
+    "bad,reason",
+    [
+        ("{not json", "invalid JSON"),
+        ("[]", "each provision must be a JSON object"),
+        (
+            json.dumps(_bom_provision_fields() | {"provision_id": "X 2"}),
+            "text",
+        ),
+    ],
+)
+def test_jsonl_errors_name_the_line(tmp_path, bad, reason):
+    valid = json.dumps(
+        _bom_provision_fields()
+        | {"provision_id": "X 1", "text": "A firm shall file."}
+    )
+    (tmp_path / "p.jsonl").write_text(f"{valid}\n\n{bad}\n")
+    with pytest.raises(SourceError) as exc:
+        list(LocalTextAdapter(tmp_path).provisions())
+    assert "p.jsonl:3:" in str(exc.value)
+    assert reason in str(exc.value)
+
