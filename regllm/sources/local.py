@@ -166,18 +166,13 @@ class LocalTextAdapter:
                 try:
                     rows.append((f"{path}:{lineno}", json.loads(line)))
                 except json.JSONDecodeError as exc:
-                    raise SourceError(
-                        f"{path}:{lineno}: invalid JSON ({exc.msg})"
-                    ) from exc
+                    raise SourceError(f"{path}:{lineno}: invalid JSON ({exc.msg})") from exc
         else:
             try:
                 loaded = json.loads(text)
             except json.JSONDecodeError as exc:
                 raise SourceError(f"{path}: invalid JSON ({exc.msg})") from exc
-            rows = [
-                (str(path), row)
-                for row in (loaded if isinstance(loaded, list) else [loaded])
-            ]
+            rows = [(str(path), row) for row in (loaded if isinstance(loaded, list) else [loaded])]
         for where, row in rows:
             if not isinstance(row, dict):
                 raise SourceError(f"{where}: each provision must be a JSON object")
