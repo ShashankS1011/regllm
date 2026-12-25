@@ -220,7 +220,7 @@ def test_invalid_optional_fields_name_source_file(tmp_path, capsys, field, overr
     path.write_text(json.dumps(make_provision(**overrides).to_dict()) + "\n")
     if overrides.get("text_ref") == "body.txt":
         (corpus / "body.txt").write_text("A firm must report.")
-    with pytest.raises(SourceError, match=rf"bad\.jsonl: .*{field}"):
+    with pytest.raises(SourceError, match=rf"bad\.jsonl:1: .*{field}"):
         list(LocalTextAdapter(corpus).provisions())
 
     assert main(["build", str(corpus), "-o", str(tmp_path / "out")]) == 1
@@ -348,12 +348,10 @@ def test_eurlex_directory_skips_stray_files_only_with_filter(tmp_path, fixtures_
 )
 def test_jsonl_errors_name_the_line(tmp_path, bad, reason):
     valid = json.dumps(
-        _bom_provision_fields()
-        | {"provision_id": "X 1", "text": "A firm shall file."}
+        _bom_provision_fields() | {"provision_id": "X 1", "text": "A firm shall file."}
     )
     (tmp_path / "p.jsonl").write_text(f"{valid}\n\n{bad}\n")
     with pytest.raises(SourceError) as exc:
         list(LocalTextAdapter(tmp_path).provisions())
     assert "p.jsonl:3:" in str(exc.value)
     assert reason in str(exc.value)
-
