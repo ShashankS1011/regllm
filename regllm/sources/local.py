@@ -94,7 +94,14 @@ class LocalTextAdapter:
 
     # ------------------------------------------------------------------ helpers
 
-    def _build(self, data: dict[str, Any], path: Path, referenced: set[Path]) -> Provision:
+    def _build(
+        self,
+        data: dict[str, Any],
+        path: Path,
+        referenced: set[Path],
+        where: str | None = None,
+    ) -> Provision:
+        where = where or str(path)
         merged = {**self.defaults, **data}
         # YAML front matter can parse a date or datetime into a date/datetime.
         for name in ("retrieved_at", "timestamp"):
@@ -103,20 +110,20 @@ class LocalTextAdapter:
         try:
             provision = Provision.from_dict(merged)
         except SchemaError as exc:
-            raise SourceError(f"{path}: {exc}") from exc
+            raise SourceError(f"{where}: {exc}") from exc
         # Validate field types before resolving a path or replacing missing text.
         if not provision.text and provision.text_ref:
-            target = self._resolve_ref(provision.text_ref, path)
+            target = self._resolve_ref(provision.text_ref, path, where)
             provision.text = target.read_text(encoding="utf-8-sig").strip()
             referenced.add(target)
         return provision
 
-    def _resolve_ref(self, ref: str, path: Path) -> Path:
+    def _resolve_ref(self, ref: str, path: Path, where: str) -> Path:
         target = (path.parent / ref).resolve()
         if not target.is_relative_to(self.root.resolve()):
-            raise SourceError(f"{path}: text_ref {ref!r} points outside {self.root}")
+            raise SourceError(f"{where}: text_ref {ref!r} points outside {self.root}")
         if not target.is_file():
-            raise SourceError(f"{path}: text_ref {ref!r} not found")
+            raise SourceError(f"{where}: text_ref {ref!r} not found")
         return target
 
     def _from_text_file(self, path: Path, referenced: set[Path]) -> Provision:
@@ -151,15 +158,27 @@ class LocalTextAdapter:
 
     def _from_json_file(self, path: Path, referenced: set[Path]) -> Iterator[Provision]:
         text = path.read_text(encoding="utf-8-sig")
-        try:
-            if path.suffix.lower() == ".jsonl":
-                rows = [json.loads(line) for line in text.splitlines() if line.strip()]
-            else:
+        rows: list[tuple[str, Any]] = []
+        if path.suffix.lower() == ".jsonl":
+            for lineno, line in enumerate(text.splitlines(), start=1):
+                if not line.strip():
+                    continue
+                try:
+                    rows.append((f"{path}:{lineno}", json.loads(line)))
+                except json.JSONDecodeError as exc:
+                    raise SourceError(
+                        f"{path}:{lineno}: invalid JSON ({exc.msg})"
+                    ) from exc
+        else:
+            try:
                 loaded = json.loads(text)
-                rows = loaded if isinstance(loaded, list) else [loaded]
-        except json.JSONDecodeError as exc:
-            raise SourceError(f"{path}: invalid JSON ({exc.msg})") from exc
-        for row in rows:
+            except json.JSONDecodeError as exc:
+                raise SourceError(f"{path}: invalid JSON ({exc.msg})") from exc
+            rows = [
+                (str(path), row)
+                for row in (loaded if isinstance(loaded, list) else [loaded])
+            ]
+        for where, row in rows:
             if not isinstance(row, dict):
-                raise SourceError(f"{path}: each provision must be a JSON object")
-            yield self._build(row, path, referenced)
+                raise SourceError(f"{where}: each provision must be a JSON object")
+            yield self._build(row, path, referenced, where)
